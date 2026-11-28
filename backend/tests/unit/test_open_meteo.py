@@ -11,7 +11,8 @@ from app.providers.open_meteo import (
 
 
 def test_parse_open_meteo_city_id_cases() -> None:
-    assert parse_open_meteo_city_id("demo:new-delhi") is None
+    assert parse_open_meteo_city_id("demo:new-delhi") == (28.6139, 77.2090)
+    assert parse_open_meteo_city_id("demo:other") is None
     assert parse_open_meteo_city_id("om:123") is None
     assert parse_open_meteo_city_id("om:123:28.6") is None
     assert parse_open_meteo_city_id("om:123:bad,77.2") is None

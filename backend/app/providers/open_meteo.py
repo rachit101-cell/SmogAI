@@ -52,7 +52,9 @@ async def search_open_meteo_cities(
 
 
 def parse_open_meteo_city_id(city_id: str) -> tuple[float, float] | None:
-    """Extract (lat, lon) from canonical Open-Meteo city_id 'om:<id>:<lat>,<lon>'."""
+    """Extract (lat, lon) from canonical Open-Meteo city_id or 'demo:new-delhi'."""
+    if city_id == "demo:new-delhi":
+        return 28.6139, 77.2090
     if not city_id.startswith("om:"):
         return None
     parts = city_id.split(":")

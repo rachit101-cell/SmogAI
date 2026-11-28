@@ -166,7 +166,7 @@ class EnvironmentService:
         status = "stale" if is_stale else "live"
         return self._format_snapshot(
             city_id=city_id,
-            city_name=city_id,
+            city_name="New Delhi" if city_id == "demo:new-delhi" else city_id,
             timezone=str(raw.get("timezone") or "UTC"),
             raw=raw,
             status=status,
