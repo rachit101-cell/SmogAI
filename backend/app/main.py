@@ -1,6 +1,6 @@
 """FastAPI application factory, lifespan, middleware, and router registration."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -57,7 +57,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     @app.middleware("http")
-    async def security_and_request_id_middleware(request: Request, call_next: object) -> Response:
+    async def security_and_request_id_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
         request_id = str(uuid4())
         request.state.request_id = request_id
 
@@ -87,7 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             return JSONResponse(status_code=413, content=err.model_dump(exclude_none=True))
 
-        response: Response = await call_next(request)  # type: ignore[operator]
+        response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"

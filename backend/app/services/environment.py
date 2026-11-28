@@ -1,5 +1,6 @@
 """Environment service: city search, air quality snapshot, cache, and priority actions."""
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -142,12 +143,12 @@ class EnvironmentService:
         if self.settings.app_mode == "demo":
             if not city_id.startswith("demo:") or get_demo_city(city_id) is None:
                 raise AppError(404, "CITY_NOT_FOUND", "Demo city not found.")
-            raw = build_demo_forecast(city_id)
+            demo_raw = build_demo_forecast(city_id)
             return self._format_snapshot(
                 city_id=city_id,
-                city_name=str(raw["city"]["name"]),  # type: ignore[index]
-                timezone=str(raw["city"]["timezone"]),  # type: ignore[index]
-                raw=raw,
+                city_name=demo_raw["city"]["name"],
+                timezone=demo_raw["city"]["timezone"],
+                raw=demo_raw,
                 status="demo",
                 age_seconds=0,
             )
@@ -178,7 +179,7 @@ class EnvironmentService:
         city_id: str,
         city_name: str,
         timezone: str,
-        raw: dict[str, Any],
+        raw: Mapping[str, Any],
         status: str,
         age_seconds: int,
     ) -> dict[str, Any]:

@@ -399,15 +399,113 @@ def enroll_in_challenge(db: Session, session_id: str, challenge_id: str) -> dict
     return {"challenge_id": challenge_id, "enrolled": True}
 
 
-def log_challenge_action(
+def _hash_trip_ref(log_date: date, ref: str) -> str:
+    return hashlib.sha256(f"{log_date.isoformat()}:{ref.lower()}".encode()).hexdigest()
+
+
+def _parse_carpool_action(
+    log_date: date, fields: dict[str, Any]
+) -> tuple[Decimal, Decimal | None, str | None]:
+    km = Decimal(str(fields.get("distance_km", 0)))
+    occ = int(fields.get("occupancy", 0))
+    displaced = int(fields.get("solo_cars_displaced", 0))
+    ref = str(fields.get("trip_reference", "")).strip()
+    if (
+        not (Decimal("0.1") <= km <= Decimal("200"))
+        or not (2 <= occ <= 8)
+        or not (1 <= displaced <= 7)
+        or len(ref) < 2
+    ):
+        raise AppError(
+            422,
+            "INVALID_CARPOOL_INPUT",
+            "Invalid carpool parameters or missing trip reference.",
+        )
+    estimated_co2 = (km * EMISSION_FACTORS["car"].kg_co2_per_km * Decimal(displaced)).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    return km, estimated_co2, _hash_trip_ref(log_date, ref)
+
+
+def _parse_avoid_trips_action(
+    log_date: date, fields: dict[str, Any]
+) -> tuple[Decimal, Decimal | None, str | None]:
+    km = Decimal(str(fields.get("distance_km", 0)))
+    vtype = str(fields.get("baseline_vehicle_type", ""))
+    not_replaced = bool(fields.get("not_replaced_by_motorized", False))
+    if (
+        not (Decimal("0.1") <= km <= Decimal("200"))
+        or vtype not in ("car", "two_wheeler")
+        or not not_replaced
+    ):
+        raise AppError(422, "INVALID_TRIP_INPUT", "Invalid avoided trip parameters.")
+    estimated_co2 = (km * EMISSION_FACTORS[vtype].kg_co2_per_km).quantize(
+        Decimal("0.0001"), rounding=ROUND_HALF_UP
+    )
+    ref = str(fields.get("trip_reference", "")).strip()
+    trip_hash = _hash_trip_ref(log_date, ref) if ref else None
+    return km, estimated_co2, trip_hash
+
+
+def _parse_avoid_waste_action(
+    _log_date: date, fields: dict[str, Any]
+) -> tuple[Decimal, Decimal | None, str | None]:
+    if not bool(fields.get("confirmed", False)):
+        raise AppError(422, "CONFIRMATION_REQUIRED", "Confirm zero waste burning for the day.")
+    return Decimal("1"), None, None
+
+
+def _parse_reduce_idling_action(
+    _log_date: date, fields: dict[str, Any]
+) -> tuple[Decimal, Decimal | None, str | None]:
+    mins = Decimal(str(fields.get("minutes", 0)))
+    safely_parked = bool(fields.get("safely_parked", False))
+    no_need = bool(fields.get("no_safety_critical_need", False))
+    if not (Decimal("1") <= mins <= Decimal("120")) or not safely_parked or not no_need:
+        raise AppError(
+            422, "INVALID_IDLING_INPUT", "Minutes must be 1–120 with safety confirmations."
+        )
+    return mins, None, None
+
+
+_ACTION_PARSERS = {
+    "carpool": _parse_carpool_action,
+    "avoid_trips": _parse_avoid_trips_action,
+    "avoid_waste_burning": _parse_avoid_waste_action,
+    "reduce_idling": _parse_reduce_idling_action,
+}
+
+
+def _find_idempotent_replay(
     db: Session,
-    session_id: str,
     challenge_id: str,
+    session_id: str,
     log_date: date,
     idempotency_key: str,
-    fields: dict[str, Any],
-) -> dict[str, Any]:
-    """Log a completed challenge action with idempotency, date bounds, and trip deduplication."""
+    inputs_json: str,
+) -> dict[str, Any] | None:
+    existing = db.execute(
+        select(ActionLog).where(
+            ActionLog.challenge_id == challenge_id,
+            ActionLog.idempotency_key == idempotency_key,
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        return None
+    if (
+        existing.session_id == session_id
+        and existing.date == log_date
+        and existing.inputs_json == inputs_json
+    ):
+        return _format_log(existing)
+    raise AppError(
+        409, "IDEMPOTENCY_CONFLICT", "Idempotency key already used with different payload."
+    )
+
+
+def _validate_log_eligibility(
+    db: Session, session_id: str, challenge_id: str, log_date: date
+) -> Challenge:
     ch = db.get(Challenge, challenge_id)
     if ch is None:
         raise AppError(404, "CHALLENGE_NOT_FOUND", "Challenge not found.")
@@ -434,87 +532,33 @@ def log_challenge_action(
             "INVALID_LOG_DATE",
             "Log date must fall within the challenge dates and cannot be in the future.",
         )
+    return ch
 
-    tpl = CHALLENGE_TEMPLATES[ch.template_id]
-    quantity: Decimal
-    estimated_co2: Decimal | None = None
-    trip_hash: str | None = None
 
-    if ch.template_id == "carpool":
-        km = Decimal(str(fields.get("distance_km", 0)))
-        occ = int(fields.get("occupancy", 0))
-        displaced = int(fields.get("solo_cars_displaced", 0))
-        ref = str(fields.get("trip_reference", "")).strip()
-        if (
-            not (Decimal("0.1") <= km <= Decimal("200"))
-            or not (2 <= occ <= 8)
-            or not (1 <= displaced <= 7)
-            or len(ref) < 2
-        ):
-            raise AppError(
-                422,
-                "INVALID_CARPOOL_INPUT",
-                "Invalid carpool parameters or missing trip reference.",
-            )
-        quantity = km
-        estimated_co2 = (km * EMISSION_FACTORS["car"].kg_co2_per_km * Decimal(displaced)).quantize(
-            Decimal("0.0001"), rounding=ROUND_HALF_UP
-        )
-        trip_hash = hashlib.sha256(f"{log_date.isoformat()}:{ref.lower()}".encode()).hexdigest()
-    elif ch.template_id == "avoid_trips":
-        km = Decimal(str(fields.get("distance_km", 0)))
-        vtype = str(fields.get("baseline_vehicle_type", ""))
-        not_replaced = bool(fields.get("not_replaced_by_motorized", False))
-        if (
-            not (Decimal("0.1") <= km <= Decimal("200"))
-            or vtype not in ("car", "two_wheeler")
-            or not not_replaced
-        ):
-            raise AppError(422, "INVALID_TRIP_INPUT", "Invalid avoided trip parameters.")
-        quantity = km
-        estimated_co2 = (km * EMISSION_FACTORS[vtype].kg_co2_per_km).quantize(
-            Decimal("0.0001"), rounding=ROUND_HALF_UP
-        )
-        ref = str(fields.get("trip_reference", "")).strip()
-        if ref:
-            trip_hash = hashlib.sha256(f"{log_date.isoformat()}:{ref.lower()}".encode()).hexdigest()
-    elif ch.template_id == "avoid_waste_burning":
-        if not bool(fields.get("confirmed", False)):
-            raise AppError(422, "CONFIRMATION_REQUIRED", "Confirm zero waste burning for the day.")
-        quantity = Decimal("1")
-        estimated_co2 = None
-    elif ch.template_id == "reduce_idling":
-        mins = Decimal(str(fields.get("minutes", 0)))
-        safely_parked = bool(fields.get("safely_parked", False))
-        no_need = bool(fields.get("no_safety_critical_need", False))
-        if not (Decimal("1") <= mins <= Decimal("120")) or not safely_parked or not no_need:
-            raise AppError(
-                422, "INVALID_IDLING_INPUT", "Minutes must be 1–120 with safety confirmations."
-            )
-        quantity = mins
-        estimated_co2 = None
-    else:
+def log_challenge_action(
+    db: Session,
+    session_id: str,
+    challenge_id: str,
+    log_date: date,
+    idempotency_key: str,
+    fields: dict[str, Any],
+) -> dict[str, Any]:
+    """Log a completed challenge action with idempotency, date bounds, and trip deduplication."""
+    ch = _validate_log_eligibility(db, session_id, challenge_id, log_date)
+
+    parser = _ACTION_PARSERS.get(ch.template_id)
+    if parser is None:
         raise AppError(422, "UNKNOWN_TEMPLATE", "Unsupported challenge template.")
 
+    quantity, estimated_co2, trip_hash = parser(log_date, fields)
+    tpl = CHALLENGE_TEMPLATES[ch.template_id]
     inputs_json = json.dumps(fields, sort_keys=True)
 
-    # Check idempotency key first
-    existing_idem = db.execute(
-        select(ActionLog).where(
-            ActionLog.challenge_id == challenge_id,
-            ActionLog.idempotency_key == idempotency_key,
-        )
-    ).scalar_one_or_none()
-    if existing_idem is not None:
-        if (
-            existing_idem.session_id == session_id
-            and existing_idem.date == log_date
-            and existing_idem.inputs_json == inputs_json
-        ):
-            return _format_log(existing_idem)
-        raise AppError(
-            409, "IDEMPOTENCY_CONFLICT", "Idempotency key already used with different payload."
-        )
+    replay = _find_idempotent_replay(
+        db, challenge_id, session_id, log_date, idempotency_key, inputs_json
+    )
+    if replay is not None:
+        return replay
 
     log_row = ActionLog(
         community_id=ch.community_id,

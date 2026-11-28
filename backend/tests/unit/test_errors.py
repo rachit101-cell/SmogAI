@@ -114,9 +114,7 @@ def test_error_response_model_serialization() -> None:
     from app.errors import ErrorDetail
 
     resp = ErrorResponse(
-        error=ErrorDetail(
-            code="TEST", message="test msg", field_errors=None, request_id="r1"
-        )
+        error=ErrorDetail(code="TEST", message="test msg", field_errors=None, request_id="r1")
     )
     dumped = resp.model_dump(exclude_none=True)
     assert "field_errors" not in dumped["error"]

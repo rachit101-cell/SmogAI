@@ -47,6 +47,9 @@ APPROVED_ACTION_CATALOG: dict[str, dict[str, Any]] = {
     },
 }
 
+_SEVERE_CATEGORIES = frozenset({"unhealthy", "very_unhealthy", "hazardous"})
+_MOTORIZED_MODES = frozenset({"car", "two_wheeler", "bus", "metro"})
+
 
 def validate_activities(activities: list[dict[str, Any]]) -> None:
     """Validate activity list: max 20, in-day bounds, and no time overlaps."""
@@ -77,7 +80,7 @@ def validate_activities(activities: list[dict[str, Any]]) -> None:
 
     intervals.sort(key=lambda item: (item[0], item[1]))
     for idx in range(len(intervals) - 1):
-        curr_start, curr_end, curr_label = intervals[idx]
+        _curr_start, curr_end, curr_label = intervals[idx]
         next_start, _next_end, next_label = intervals[idx + 1]
         if curr_end > next_start:
             raise AppError(
@@ -105,6 +108,246 @@ class CandidateChange:
     inconvenience_rank: int
 
 
+def _substitute_activity(
+    activities: list[dict[str, Any]], activity_id: str, modified: dict[str, Any]
+) -> list[dict[str, Any]]:
+    return [modified if str(a["id"]) == activity_id else a for a in activities]
+
+
+def _compute_exposure_gain(
+    activities: list[dict[str, Any]],
+    modified: dict[str, Any],
+    hourly: list[dict[str, Any]],
+    base_exp: Any,
+) -> float:
+    test_acts = _substitute_activity(activities, str(modified["id"]), modified)
+    new_exp = compute_outdoor_exposure_proxy(test_acts, hourly)
+    if base_exp is None or new_exp is None:
+        return 0.0
+    return float(base_exp - new_exp)
+
+
+def _compute_emissions_gain(
+    activities: list[dict[str, Any]],
+    modified: dict[str, Any],
+    base_co2: Any,
+) -> float:
+    test_acts = _substitute_activity(activities, str(modified["id"]), modified)
+    new_co2, _ = compute_transport_emissions(test_acts)
+    if base_co2 is None or new_co2 is None:
+        return 0.0
+    return float(base_co2 - new_co2)
+
+
+def _make_candidate(
+    action_id: str,
+    act_id: str,
+    proposed_activity: dict[str, Any],
+    lang: str,
+    reason: str,
+    tradeoff: str,
+    safety_rank: int,
+    exposure_delta: float,
+    emissions_delta: float,
+    inconvenience_rank: int,
+) -> CandidateChange:
+    meta = APPROVED_ACTION_CATALOG[action_id]
+    return CandidateChange(
+        action_id=action_id,
+        activity_id=act_id,
+        proposed_activity=proposed_activity,
+        reason=reason,
+        tradeoff=tradeoff,
+        caution=meta[f"caution_{lang}"],
+        cost_band=meta["cost_band"],
+        source_ids=meta["source_ids"],
+        safety_rank=safety_rank,
+        exposure_delta=exposure_delta,
+        emissions_delta=emissions_delta,
+        inconvenience_rank=inconvenience_rank,
+    )
+
+
+def _has_activity_overlap(
+    activities: list[dict[str, Any]], act_id: str, new_start: int, duration_min: int
+) -> bool:
+    new_end = new_start + duration_min
+    return any(
+        str(a["id"]) != act_id
+        and not (
+            new_end <= int(a["start_minute"])
+            or new_start >= int(a["start_minute"]) + int(a["duration_min"])
+        )
+        for a in activities
+    )
+
+
+def _build_shift_outdoor_candidate(
+    act: dict[str, Any],
+    activities: list[dict[str, Any]],
+    cleaner_windows: list[dict[str, Any]],
+    hourly: list[dict[str, Any]],
+    base_exp: Any,
+    lang: str,
+) -> CandidateChange | None:
+    win = cleaner_windows[0]
+    try:
+        win_hour = int(str(win["start_time"]).split("T")[1].split(":")[0])
+        new_start = win_hour * 60
+    except (IndexError, ValueError):
+        return None
+
+    dur = int(act["duration_min"])
+    if new_start == int(act["start_minute"]) or new_start + dur > 1440:
+        return None
+
+    earliest = act.get("earliest_minute")
+    latest = act.get("latest_minute")
+    if (earliest is not None and new_start < int(earliest)) or (
+        latest is not None and new_start + dur > int(latest)
+    ):
+        return None
+
+    act_id = str(act["id"])
+    if _has_activity_overlap(activities, act_id, new_start, dur):
+        return None
+
+    mod = deepcopy(act)
+    mod["start_minute"] = new_start
+    exp_gain = _compute_exposure_gain(activities, mod, hourly, base_exp)
+    if exp_gain <= 0:
+        return None
+
+    return _make_candidate(
+        action_id="SHIFT_FLEXIBLE_OUTDOOR",
+        act_id=act_id,
+        proposed_activity=mod,
+        lang=lang,
+        reason=f"Shifts '{act['label']}' to a lower modelled PM2.5 hour.",
+        tradeoff="Adjusts activity start time within your permitted window.",
+        safety_rank=1,
+        exposure_delta=exp_gain,
+        emissions_delta=0.0,
+        inconvenience_rank=1,
+    )
+
+
+def _build_shared_commute_candidate(
+    act: dict[str, Any],
+    activities: list[dict[str, Any]],
+    transport_opts: set[str],
+    base_co2: Any,
+    lang: str,
+) -> CandidateChange | None:
+    if (
+        str(act.get("mode", "none")) != "car"
+        or float(act.get("distance_km", 0)) <= 0
+        or int(act.get("occupancy", 1)) != 1
+        or not ({"carpool", "public_transit"} & transport_opts)
+    ):
+        return None
+
+    mod = deepcopy(act)
+    if "carpool" in transport_opts:
+        mod["occupancy"] = 2
+        tradeoff = "Requires coordinating a 2-person carpool; keeps exact departure time."
+    else:
+        mod["mode"] = "metro"
+        tradeoff = "Switches to metro/public transit; may add station walk time."
+
+    co2_gain = _compute_emissions_gain(activities, mod, base_co2)
+    return _make_candidate(
+        action_id="SHARED_COMMUTE",
+        act_id=str(act["id"]),
+        proposed_activity=mod,
+        lang=lang,
+        reason=(
+            f"Reduces per-person tailpipe emissions for '{act['label']}' "
+            "without moving your fixed schedule."
+        ),
+        tradeoff=tradeoff,
+        safety_rank=1,
+        exposure_delta=0.0,
+        emissions_delta=co2_gain,
+        inconvenience_rank=2,
+    )
+
+
+def _evaluate_activity_candidates(
+    act: dict[str, Any],
+    activities: list[dict[str, Any]],
+    snapshot: dict[str, Any],
+    transport_opts: set[str],
+    lang: str,
+    base_exp: Any,
+    base_co2: Any,
+) -> list[CandidateChange]:
+    act_id = str(act["id"])
+    setting = act.get("setting")
+    flexible = bool(act.get("flexible"))
+    mode = str(act.get("mode", "none"))
+    distance = float(act.get("distance_km", 0))
+    aqi_category = snapshot.get("aqi", {}).get("category")
+    is_severe = aqi_category in _SEVERE_CATEGORIES
+    hourly = snapshot.get("hourly") or []
+    cleaner_windows = snapshot.get("cleaner_windows") or []
+
+    found: list[CandidateChange] = []
+
+    if setting == "outdoor" and flexible and is_severe:
+        mod = deepcopy(act)
+        mod["setting"] = "indoor"
+        found.append(
+            _make_candidate(
+                action_id="INDOOR_EXERCISE",
+                act_id=act_id,
+                proposed_activity=mod,
+                lang=lang,
+                reason=(
+                    f"AQI is {aqi_category}; moving '{act['label']}' indoors "
+                    "avoids elevated outdoor PM2.5."
+                ),
+                tradeoff="Replaces outdoor space with indoor setting.",
+                safety_rank=0,
+                exposure_delta=_compute_exposure_gain(activities, mod, hourly, base_exp),
+                emissions_delta=0.0,
+                inconvenience_rank=1,
+            )
+        )
+    elif setting == "outdoor" and flexible and cleaner_windows and not is_severe:
+        shifted = _build_shift_outdoor_candidate(
+            act, activities, cleaner_windows, hourly, base_exp, lang
+        )
+        if shifted is not None:
+            found.append(shifted)
+
+    shared = _build_shared_commute_candidate(act, activities, transport_opts, base_co2, lang)
+    if shared is not None:
+        found.append(shared)
+
+    if flexible and mode in _MOTORIZED_MODES and distance > 0 and "remote_work" in transport_opts:
+        mod = deepcopy(act)
+        mod["mode"] = "none"
+        mod["distance_km"] = 0
+        mod["setting"] = "indoor"
+        found.append(
+            _make_candidate(
+                action_id="REMOTE_COMMUTE",
+                act_id=act_id,
+                proposed_activity=mod,
+                lang=lang,
+                reason=f"Avoids motorized commute for flexible activity '{act['label']}'.",
+                tradeoff="Requires remote work/study feasibility for that session.",
+                safety_rank=0 if is_severe else 1,
+                exposure_delta=0.0,
+                emissions_delta=_compute_emissions_gain(activities, mod, base_co2),
+                inconvenience_rank=2,
+            )
+        )
+
+    return found
+
+
 def generate_routine_plan(
     profile: dict[str, Any],
     activities: list[dict[str, Any]],
@@ -113,185 +356,20 @@ def generate_routine_plan(
     """Generate deterministic safe alternatives ranked lexicographically."""
     validate_activities(activities)
 
-    aqi_category = snapshot.get("aqi", {}).get("category")
-    is_severe = aqi_category in ("unhealthy", "very_unhealthy", "hazardous")
     hourly = snapshot.get("hourly") or []
-    cleaner_windows = snapshot.get("cleaner_windows") or []
     transport_opts = set(profile.get("transport_options") or [])
     lang = "hi" if profile.get("language") == "hi" else "en"
-
     base_exp = compute_outdoor_exposure_proxy(activities, hourly)
     base_co2, _ = compute_transport_emissions(activities)
 
     candidates: list[CandidateChange] = []
     for act in activities:
-        act_id = str(act["id"])
-        setting = act.get("setting")
-        flexible = bool(act.get("flexible"))
-        mode = str(act.get("mode", "none"))
-        distance = float(act.get("distance_km", 0))
-        occupancy = int(act.get("occupancy", 1))
-        dur = int(act["duration_min"])
+        candidates.extend(
+            _evaluate_activity_candidates(
+                act, activities, snapshot, transport_opts, lang, base_exp, base_co2
+            )
+        )
 
-        # 1. Severe/unhealthy outdoor -> move indoors if flexible or exercise-like
-        if setting == "outdoor" and is_severe and flexible:
-            mod = deepcopy(act)
-            mod["setting"] = "indoor"
-            test_acts = [mod if a["id"] == act_id else a for a in activities]
-            new_exp = compute_outdoor_exposure_proxy(test_acts, hourly)
-            exp_gain = (
-                float(base_exp - new_exp) if (base_exp is not None and new_exp is not None) else 0.0
-            )
-            meta = APPROVED_ACTION_CATALOG["INDOOR_EXERCISE"]
-            candidates.append(
-                CandidateChange(
-                    action_id="INDOOR_EXERCISE",
-                    activity_id=act_id,
-                    proposed_activity=mod,
-                    reason=(
-                        f"AQI is {aqi_category}; moving '{act['label']}' indoors "
-                        "avoids elevated outdoor PM2.5."
-                    ),
-                    tradeoff="Replaces outdoor space with indoor setting.",
-                    caution=meta[f"caution_{lang}"],
-                    cost_band=meta["cost_band"],
-                    source_ids=meta["source_ids"],
-                    safety_rank=0,
-                    exposure_delta=exp_gain,
-                    emissions_delta=0.0,
-                    inconvenience_rank=1,
-                )
-            )
-
-        # 2. Moderate/USG outdoor flexible -> shift to cleaner window if fresh forecast exists
-        elif setting == "outdoor" and flexible and cleaner_windows and not is_severe:
-            win = cleaner_windows[0]
-            try:
-                win_hour = int(str(win["start_time"]).split("T")[1].split(":")[0])
-                new_start = win_hour * 60
-            except (IndexError, ValueError):
-                new_start = int(act["start_minute"])
-
-            earliest = act.get("earliest_minute")
-            latest = act.get("latest_minute")
-            within_bounds = (
-                (earliest is None or new_start >= int(earliest))
-                and (latest is None or new_start + dur <= int(latest))
-                and new_start + dur <= 1440
-            )
-            # Check no overlap with other fixed activities
-            overlaps_other = any(
-                a["id"] != act_id
-                and not (
-                    new_start + dur <= int(a["start_minute"])
-                    or new_start >= int(a["start_minute"]) + int(a["duration_min"])
-                )
-                for a in activities
-            )
-            if within_bounds and not overlaps_other and new_start != int(act["start_minute"]):
-                mod = deepcopy(act)
-                mod["start_minute"] = new_start
-                test_acts = [mod if a["id"] == act_id else a for a in activities]
-                new_exp = compute_outdoor_exposure_proxy(test_acts, hourly)
-                exp_gain = (
-                    float(base_exp - new_exp)
-                    if (base_exp is not None and new_exp is not None)
-                    else 0.0
-                )
-                if exp_gain > 0:
-                    meta = APPROVED_ACTION_CATALOG["SHIFT_FLEXIBLE_OUTDOOR"]
-                    candidates.append(
-                        CandidateChange(
-                            action_id="SHIFT_FLEXIBLE_OUTDOOR",
-                            activity_id=act_id,
-                            proposed_activity=mod,
-                            reason=f"Shifts '{act['label']}' to a lower modelled PM2.5 hour.",
-                            tradeoff="Adjusts activity start time within your permitted window.",
-                            caution=meta[f"caution_{lang}"],
-                            cost_band=meta["cost_band"],
-                            source_ids=meta["source_ids"],
-                            safety_rank=1,
-                            exposure_delta=exp_gain,
-                            emissions_delta=0.0,
-                            inconvenience_rank=1,
-                        )
-                    )
-
-        # 3. Solo car commute -> shared carpool (preserves fixed commitment time!)
-        if (
-            mode == "car"
-            and distance > 0
-            and occupancy == 1
-            and ("carpool" in transport_opts or "public_transit" in transport_opts)
-        ):
-            mod = deepcopy(act)
-            if "carpool" in transport_opts:
-                mod["occupancy"] = 2
-                tradeoff = "Requires coordinating a 2-person carpool; keeps exact departure time."
-            else:
-                mod["mode"] = "metro"
-                tradeoff = "Switches to metro/public transit; may add station walk time."
-            test_acts = [mod if a["id"] == act_id else a for a in activities]
-            new_co2, _ = compute_transport_emissions(test_acts)
-            co2_gain = (
-                float(base_co2 - new_co2) if (base_co2 is not None and new_co2 is not None) else 0.0
-            )
-            meta = APPROVED_ACTION_CATALOG["SHARED_COMMUTE"]
-            candidates.append(
-                CandidateChange(
-                    action_id="SHARED_COMMUTE",
-                    activity_id=act_id,
-                    proposed_activity=mod,
-                    reason=(
-                        f"Reduces per-person tailpipe emissions for '{act['label']}' "
-                        "without moving your fixed schedule."
-                    ),
-                    tradeoff=tradeoff,
-                    caution=meta[f"caution_{lang}"],
-                    cost_band=meta["cost_band"],
-                    source_ids=meta["source_ids"],
-                    safety_rank=1,
-                    exposure_delta=0.0,
-                    emissions_delta=co2_gain,
-                    inconvenience_rank=2,
-                )
-            )
-
-        # 4. Flexible motorized commute -> remote work if allowed
-        if (
-            flexible
-            and mode in ("car", "two_wheeler", "bus", "metro")
-            and distance > 0
-            and "remote_work" in transport_opts
-        ):
-            mod = deepcopy(act)
-            mod["mode"] = "none"
-            mod["distance_km"] = 0
-            mod["setting"] = "indoor"
-            test_acts = [mod if a["id"] == act_id else a for a in activities]
-            new_co2, _ = compute_transport_emissions(test_acts)
-            co2_gain = (
-                float(base_co2 - new_co2) if (base_co2 is not None and new_co2 is not None) else 0.0
-            )
-            meta = APPROVED_ACTION_CATALOG["REMOTE_COMMUTE"]
-            candidates.append(
-                CandidateChange(
-                    action_id="REMOTE_COMMUTE",
-                    activity_id=act_id,
-                    proposed_activity=mod,
-                    reason=f"Avoids motorized commute for flexible activity '{act['label']}'.",
-                    tradeoff="Requires remote work/study feasibility for that session.",
-                    caution=meta[f"caution_{lang}"],
-                    cost_band=meta["cost_band"],
-                    source_ids=meta["source_ids"],
-                    safety_rank=0 if is_severe else 1,
-                    exposure_delta=0.0,
-                    emissions_delta=co2_gain,
-                    inconvenience_rank=2,
-                )
-            )
-
-    # Lexicographical sort: safety_rank, exposure_delta, emissions_delta, inconvenience, activity_id
     candidates.sort(
         key=lambda c: (
             c.safety_rank,
@@ -303,7 +381,6 @@ def generate_routine_plan(
         )
     )
 
-    # Pick at most one primary change per activity for the default proposed schedule
     seen_acts: set[str] = set()
     selected: list[CandidateChange] = []
     for cand in candidates:

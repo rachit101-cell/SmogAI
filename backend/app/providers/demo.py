@@ -15,6 +15,25 @@ class CityRecord(TypedDict):
     lon: float
 
 
+class HourlyDemoSlot(TypedDict):
+    time: str
+    pm25: float
+    pm10: float
+    aqi: int
+
+
+class DemoForecastPayload(TypedDict):
+    city: CityRecord
+    source: str
+    model_vs_measurement: str
+    valid_at: str
+    fetched_at: str
+    current_pm25: float
+    current_pm10: float
+    current_aqi: int
+    hourly: list[HourlyDemoSlot]
+
+
 class DemoCityProfile(TypedDict):
     city: CityRecord
     base_pm25: float
@@ -60,7 +79,7 @@ def get_demo_city(city_id: str) -> CityRecord | None:
     return entry["city"] if entry else None
 
 
-def build_demo_forecast(city_id: str, now_utc: datetime | None = None) -> dict[str, object]:
+def build_demo_forecast(city_id: str, now_utc: datetime | None = None) -> DemoForecastPayload:
     """Build a deterministic 24-hour forecast fixture for a demo city."""
     entry = DEMO_CITIES[city_id]
     city = entry["city"]
@@ -96,7 +115,7 @@ def build_demo_forecast(city_id: str, now_utc: datetime | None = None) -> dict[s
         1.16,
     ]
 
-    hourly: list[dict[str, object]] = []
+    hourly: list[HourlyDemoSlot] = []
     for h in range(24):
         slot_dt = local_start + timedelta(hours=h)
         factor = hourly_offsets[h]
