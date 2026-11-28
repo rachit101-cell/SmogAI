@@ -77,7 +77,7 @@ async def ask_assistant(
             recommendations,
         )
 
-    if cfg.app_mode == "live" and cfg.gemini_api_key.strip() and recommendations:
+    if cfg.gemini_api_key.strip() and recommendations:
         allowed_actions = {r["catalog_action_id"] for r in recommendations}
         allowed_metrics = {"METRIC_OUTDOOR_EXPOSURE_PROXY", "METRIC_TRANSPORT_EMISSIONS"}
         ctx = {

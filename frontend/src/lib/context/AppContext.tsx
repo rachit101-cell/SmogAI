@@ -56,6 +56,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 const STORAGE_CITY_KEY = "smogwise_city_v1";
 const STORAGE_LANG_KEY = "smogwise_lang_v1";
+const STORAGE_SESSION_HINT_KEY = "smogwise_session_active_v1";
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>("en");
@@ -102,17 +103,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const ensureSession = useCallback(async (): Promise<boolean> => {
-    try {
-      const existing = await api.getSession();
-      setAppMode(existing.mode);
-      setSessionReady(true);
-      setSessionExpired(false);
-      return true;
-    } catch {
-      // No valid session cookie yet; create a fresh anonymous session
+    const hasHint =
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(STORAGE_SESSION_HINT_KEY) === "1";
+    if (hasHint) {
+      try {
+        const existing = await api.getSession();
+        setAppMode(existing.mode);
+        setSessionReady(true);
+        setSessionExpired(false);
+        return true;
+      } catch {
+        // Cookie missing or expired; fall through to create a fresh anonymous session
+      }
     }
     try {
       const sess = await api.createSession();
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(STORAGE_SESSION_HINT_KEY, "1");
+      }
       setAppMode(sess.mode);
       setSessionReady(true);
       setSessionExpired(false);

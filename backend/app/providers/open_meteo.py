@@ -1,5 +1,6 @@
 """Open-Meteo geocoding and air quality HTTP provider with allowlisted hosts."""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -77,24 +78,33 @@ async def fetch_open_meteo_air_quality(
     client: httpx.AsyncClient, lat: float, lon: float, timezone: str = "auto"
 ) -> dict[str, Any]:
     """Fetch current and 24-hour hourly air quality from Open-Meteo."""
-    try:
-        resp = await client.get(
-            AIR_QUALITY_HOST,
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "current": "pm10,pm2_5,us_aqi",
-                "hourly": "pm10,pm2_5,us_aqi",
-                "forecast_days": 1,
-                "timezone": timezone,
-            },
-        )
-        resp.raise_for_status()
-        payload: dict[str, Any] = resp.json()
-    except (httpx.HTTPError, ValueError) as exc:
+    payload: dict[str, Any] | None = None
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            resp = await client.get(
+                AIR_QUALITY_HOST,
+                headers={"User-Agent": "SmogWiseAI/1.0"},
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current": "pm10,pm2_5,us_aqi",
+                    "hourly": "pm10,pm2_5,us_aqi",
+                    "forecast_days": 1,
+                    "timezone": timezone,
+                },
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            break
+        except (httpx.HTTPError, ValueError) as exc:
+            last_exc = exc
+            if attempt == 0:
+                await asyncio.sleep(0.6)
+    if payload is None:
         raise AppError(
             503, "PROVIDER_UNAVAILABLE", "Unable to reach Open-Meteo air quality service."
-        ) from exc
+        ) from last_exc
 
     current = payload.get("current") or {}
     hourly_block = payload.get("hourly") or {}
