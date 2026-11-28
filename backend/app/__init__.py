@@ -1,0 +1,1 @@
+"""SmogWise AI backend package."""
