@@ -4,46 +4,10 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, BarChart2, Clock, RefreshCw, ShieldAlert, Table } from "lucide-react";
 import { CitySelector } from "@/components/CitySelector";
+import { ErrorBanner } from "@/components/FeedbackBanners";
 import { ForecastChart } from "@/components/ForecastChart";
+import { formatForecastTime, getAqiBadgeStyle, getAqiCategoryLabel } from "@/lib/aqi";
 import { useApp } from "@/lib/context/AppContext";
-
-function categoryLabel(cat: string | null, t: ReturnType<typeof useApp>["t"]): string {
-  switch (cat) {
-    case "good":
-      return t.aqi.good;
-    case "moderate":
-      return t.aqi.moderate;
-    case "unhealthy_for_sensitive_groups":
-      return t.aqi.usg;
-    case "unhealthy":
-      return t.aqi.unhealthy;
-    case "very_unhealthy":
-      return t.aqi.veryUnhealthy;
-    case "hazardous":
-      return t.aqi.hazardous;
-    default:
-      return t.common.unavailable;
-  }
-}
-
-function categoryBadgeStyle(cat: string | null): string {
-  switch (cat) {
-    case "good":
-      return "border-emerald-300 bg-emerald-50 text-emerald-900";
-    case "moderate":
-      return "border-amber-300 bg-amber-50 text-amber-900";
-    case "unhealthy_for_sensitive_groups":
-      return "border-orange-300 bg-orange-50 text-orange-900";
-    case "unhealthy":
-      return "border-red-300 bg-red-50 text-red-900";
-    case "very_unhealthy":
-      return "border-purple-300 bg-purple-50 text-purple-900";
-    case "hazardous":
-      return "border-rose-400 bg-rose-100 text-rose-950";
-    default:
-      return "border-slate-300 bg-slate-100 text-slate-800";
-  }
-}
 
 export default function DashboardPage() {
   const { city, snapshot, envLoading, envError, refreshEnvironment, t } = useApp();
@@ -97,21 +61,11 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {envError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"
-        >
-          <span>{envError}</span>
-          <button
-            type="button"
-            onClick={() => void refreshEnvironment()}
-            className="min-h-[36px] rounded-lg bg-red-800 px-3 py-1.5 text-xs font-semibold text-white"
-          >
-            {t.common.retry}
-          </button>
-        </div>
-      )}
+      <ErrorBanner
+        message={envError}
+        onRetry={() => void refreshEnvironment()}
+        retryLabel={t.common.retry}
+      />
 
       {snapshot && (
         <>
@@ -146,11 +100,11 @@ export default function DashboardPage() {
                   {snapshot.standard}
                 </p>
                 <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${categoryBadgeStyle(
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getAqiBadgeStyle(
                     snapshot.aqi.category
                   )}`}
                 >
-                  {categoryLabel(snapshot.aqi.category, t)}
+                  {getAqiCategoryLabel(snapshot.aqi.category, t)}
                 </span>
               </div>
               <p className="mt-3 font-mono text-4xl font-bold tabular-nums text-slate-900">
@@ -257,7 +211,7 @@ export default function DashboardPage() {
                   {snapshot.hourly.map((slot) => (
                     <tr key={slot.time} className="hover:bg-slate-50/70">
                       <td className="px-3 py-2 font-mono font-medium text-slate-900">
-                        {slot.time.slice(11, 16)}
+                        {formatForecastTime(slot.time)}
                       </td>
                       <td className="px-3 py-2 font-mono text-slate-700">
                         {slot.pm25 !== null ? slot.pm25 : "—"}
@@ -287,7 +241,7 @@ export default function DashboardPage() {
                 {snapshot.cleaner_windows.map((w) => (
                   <li key={w.start_time}>
                     <strong className="font-mono">
-                      {w.start_time.slice(11, 16)}–{w.end_time.slice(11, 16)}
+                      {formatForecastTime(w.start_time)}–{formatForecastTime(w.end_time)}
                     </strong>{" "}
                     (avg PM2.5: {w.avg_pm25} µg/m³) — {w.note}
                   </li>

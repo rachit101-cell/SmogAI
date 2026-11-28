@@ -4,14 +4,15 @@ line-length = 100
 src = ["app", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "SIM", "C90"]
-ignore = ["S101"] # Allow assert in tests
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "C90", "D"]
+ignore = ["S101", "D100", "D104", "D105", "D107", "D203", "D213"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S105", "S106", "S108"]
+"tests/**" = ["D", "S105", "S106", "S108"]
+"alembic/**" = ["D"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -25,6 +26,7 @@ plugins = ["pydantic.mypy"]
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-q --strict-markers"
 markers = [
     "live_smoke: opt-in live external API smoke tests",

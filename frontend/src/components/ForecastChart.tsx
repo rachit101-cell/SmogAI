@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { formatForecastTime } from "@/lib/aqi";
 import type { CleanerWindow, HourlySlot } from "@/lib/types";
 
 interface ForecastChartProps {
@@ -106,7 +107,7 @@ export function ForecastChart({ hourly, cleanerWindows = [] }: ForecastChartProp
         <div className="min-h-[24px] text-xs font-medium text-slate-700" aria-live="polite">
           {activeSlot ? (
             <span className="inline-flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono">
-              <strong className="text-slate-900">{activeSlot.time.slice(11, 16)}</strong>
+              <strong className="text-slate-900">{formatForecastTime(activeSlot.time)}</strong>
               <span>PM2.5: {activeSlot.pm25 ?? "—"} µg/m³</span>
               <span>·</span>
               <span>AQI: {activeSlot.aqi ?? "—"}</span>
@@ -193,7 +194,7 @@ export function ForecastChart({ hourly, cleanerWindows = [] }: ForecastChartProp
                   stroke={isHovered ? "#0f172a" : "none"}
                   strokeWidth={isHovered ? 1.5 : 0}
                 >
-                  <title>{`${slot.time.slice(11, 16)} — PM2.5: ${slot.pm25 ?? "—"} µg/m³, AQI: ${slot.aqi ?? "—"}`}</title>
+                  <title>{`${formatForecastTime(slot.time)} — PM2.5: ${slot.pm25 ?? "—"} µg/m³, AQI: ${slot.aqi ?? "—"}`}</title>
                 </rect>
 
                 {/* X-axis label every 3 hours */}
@@ -204,7 +205,7 @@ export function ForecastChart({ hourly, cleanerWindows = [] }: ForecastChartProp
                     textAnchor="middle"
                     className="fill-slate-600 text-[10px] font-mono"
                   >
-                    {slot.time.slice(11, 16)}
+                    {formatForecastTime(slot.time)}
                   </text>
                 )}
               </g>

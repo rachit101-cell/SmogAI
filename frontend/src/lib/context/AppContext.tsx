@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { ApiError, api, setCsrfToken } from "../api";
@@ -58,6 +59,25 @@ const STORAGE_CITY_KEY = "smogwise_city_v1";
 const STORAGE_LANG_KEY = "smogwise_lang_v1";
 const STORAGE_SESSION_HINT_KEY = "smogwise_session_active_v1";
 
+function resolveInitialCity(): CityMatch {
+  if (typeof window === "undefined") {
+    return DEMO_NEW_DELHI;
+  }
+  const savedCity = window.sessionStorage.getItem(STORAGE_CITY_KEY);
+  if (!savedCity) {
+    return DEMO_NEW_DELHI;
+  }
+  try {
+    const parsed = JSON.parse(savedCity) as CityMatch;
+    if (parsed.city_id === DEMO_NEW_DELHI.city_id) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed stored city JSON and fall back to default New Delhi fixture
+  }
+  return DEMO_NEW_DELHI;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>("en");
   const [appMode, setAppMode] = useState<"demo" | "live">("demo");
@@ -74,6 +94,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [acceptedActionIds, setAcceptedActionIds] = useState<string[]>([]);
 
+  const cityRef = useRef<CityMatch | null>(city);
   const t = useMemo(() => getDictionary(language), [language]);
 
   const setLanguage = useCallback((lang: Language) => {
@@ -101,6 +122,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [t]
   );
+
+  const handleApiErrorRef = useRef(handleApiError);
+  useEffect(() => {
+    handleApiErrorRef.current = handleApiError;
+  }, [handleApiError]);
 
   const ensureSession = useCallback(async (): Promise<boolean> => {
     const hasHint =
@@ -153,40 +179,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await ensureSession();
   }, [ensureSession]);
 
+  const loadEnvironmentForCity = useCallback(async (activeCity: CityMatch) => {
+    setEnvLoading(true);
+    setEnvError(null);
+    try {
+      const data = await api.getEnvironment(activeCity.city_id);
+      setSnapshot(data);
+    } catch (err) {
+      setEnvError(handleApiErrorRef.current(err));
+    } finally {
+      setEnvLoading(false);
+    }
+  }, []);
+
   const refreshEnvironment = useCallback(
     async (targetCity?: CityMatch) => {
-      const activeCity = targetCity || city;
+      const activeCity = targetCity || cityRef.current;
       if (!activeCity) return;
-      setEnvLoading(true);
-      setEnvError(null);
-      try {
-        const data = await api.getEnvironment(activeCity.city_id);
-        setSnapshot(data);
-      } catch (err) {
-        setEnvError(handleApiError(err));
-      } finally {
-        setEnvLoading(false);
-      }
+      await loadEnvironmentForCity(activeCity);
     },
-    [city, handleApiError]
+    [loadEnvironmentForCity]
   );
 
   const selectCity = useCallback(
     (nextCity: CityMatch) => {
-      setCity((prev) => {
-        if (prev?.city_id !== nextCity.city_id) {
-          // Changing city invalidates any previous routine plan
-          setPlan(null);
-          setAcceptedActionIds([]);
-        }
-        return nextCity;
-      });
+      const prevCityId = cityRef.current?.city_id;
+      cityRef.current = nextCity;
+      setCity(nextCity);
+      if (prevCityId !== nextCity.city_id) {
+        // Changing city invalidates any previous routine plan
+        setPlan(null);
+        setAcceptedActionIds([]);
+      }
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem(STORAGE_CITY_KEY, JSON.stringify(nextCity));
       }
-      void refreshEnvironment(nextCity);
+      void loadEnvironmentForCity(nextCity);
     },
-    [refreshEnvironment]
+    [loadEnvironmentForCity]
   );
 
   const setProfileState = useCallback(
@@ -199,42 +229,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    let cancelled = false;
+
     const savedLang = window.localStorage.getItem(STORAGE_LANG_KEY);
     if (savedLang === "en" || savedLang === "hi") {
       setLanguageState(savedLang);
       document.documentElement.lang = savedLang;
     }
-    const savedCity = window.sessionStorage.getItem(STORAGE_CITY_KEY);
-    if (savedCity) {
-      try {
-        const parsed = JSON.parse(savedCity) as CityMatch;
-        if (parsed.city_id === DEMO_NEW_DELHI.city_id) {
-          setCity(parsed);
-          void refreshEnvironment(parsed);
-        } else {
-          setCity(DEMO_NEW_DELHI);
-          void refreshEnvironment(DEMO_NEW_DELHI);
-        }
-      } catch {
-        setCity(DEMO_NEW_DELHI);
-        void refreshEnvironment(DEMO_NEW_DELHI);
-      }
-    } else {
-      setCity(DEMO_NEW_DELHI);
-      void refreshEnvironment(DEMO_NEW_DELHI);
-    }
+
+    const initialCity = resolveInitialCity();
+    cityRef.current = initialCity;
+    setCity(initialCity);
+    void loadEnvironmentForCity(initialCity);
 
     void (async () => {
       try {
         const health = await api.getHealth();
-        setAppMode(health.mode);
+        if (!cancelled) {
+          setAppMode(health.mode);
+        }
       } catch {
         // Ignore transient health failure
       }
       await ensureSession();
       try {
         const prof = await api.getProfile();
-        if (prof.profile) {
+        if (!cancelled && prof.profile) {
           setProfile(prof.profile);
           setProfileRevision(prof.revision);
         }
@@ -242,8 +262,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Profile may not exist yet
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ensureSession, loadEnvironmentForCity]);
 
   const value = useMemo<AppContextValue>(
     () => ({

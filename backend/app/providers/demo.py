@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 
 
 class CityRecord(TypedDict):
+    """Canonical city metadata returned by search providers."""
+
     city_id: str
     name: str
     region: str
@@ -16,6 +18,8 @@ class CityRecord(TypedDict):
 
 
 class HourlyDemoSlot(TypedDict):
+    """Single hourly air quality data point in a demo forecast."""
+
     time: str
     pm25: float
     pm10: float
@@ -23,6 +27,8 @@ class HourlyDemoSlot(TypedDict):
 
 
 class DemoForecastPayload(TypedDict):
+    """Deterministic 24-hour forecast fixture payload."""
+
     city: CityRecord
     source: str
     model_vs_measurement: str
@@ -35,6 +41,8 @@ class DemoForecastPayload(TypedDict):
 
 
 class DemoCityProfile(TypedDict):
+    """Static baseline configuration for a synthetic demo city."""
+
     city: CityRecord
     base_pm25: float
     base_pm10: float

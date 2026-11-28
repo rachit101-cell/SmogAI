@@ -8,6 +8,7 @@ import {
   CalendarClock,
   Home,
   LayoutDashboard,
+  type LucideIcon,
   MapPin,
   Menu,
   MessageSquare,
@@ -18,6 +19,57 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "../lib/context/AppContext";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+function NavLinkItems({
+  items,
+  pathname,
+  variant,
+}: {
+  items: NavItem[];
+  pathname: string;
+  variant: "desktop" | "mobile";
+}) {
+  return (
+    <>
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = pathname === item.href;
+        const linkClass =
+          variant === "desktop"
+            ? `flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                active
+                  ? "bg-teal-700 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
+              }`
+            : `flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
+                active
+                  ? "bg-teal-700 text-white"
+                  : "text-slate-700 hover:bg-slate-100"
+              }`;
+
+        const content = (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={linkClass}
+          >
+            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>{item.label}</span>
+          </Link>
+        );
+
+        return variant === "mobile" ? <li key={item.href}>{content}</li> : content;
+      })}
+    </>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -48,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileOpen]);
 
-  const navItems = [
+  const navItems: NavItem[] = [
     { href: "/", label: t.nav.home, icon: Home },
     { href: "/dashboard", label: t.nav.dashboard, icon: LayoutDashboard },
     { href: "/routine", label: t.nav.routine, icon: CalendarClock },
@@ -59,17 +111,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/settings", label: t.nav.settings, icon: Settings },
   ];
 
+  const isEffectiveDemo = appMode === "demo" || snapshot?.status === "demo";
   const statusBadgeText =
     snapshot?.status === "stale"
       ? t.staleDataBadge
-      : appMode === "demo" || snapshot?.status === "demo"
+      : isEffectiveDemo
       ? t.demoModeBadge
       : t.liveModeBadge;
 
   const statusBadgeClass =
     snapshot?.status === "stale"
       ? "border-amber-400 bg-amber-50 text-amber-950"
-      : appMode === "demo"
+      : isEffectiveDemo
       ? "border-slate-300 bg-slate-100 text-slate-800"
       : "border-emerald-300 bg-emerald-50 text-emerald-950";
 
@@ -97,25 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav aria-label="Main sections" className="flex-1 space-y-1 p-3">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-teal-700 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-900 hover:text-white"
-                }`}
-              >
-                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+          <NavLinkItems items={navItems} pathname={pathname} variant="desktop" />
         </nav>
 
         <div className="border-t border-slate-800/80 p-4 text-xs leading-relaxed text-slate-400">
@@ -195,26 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden"
             >
               <ul className="space-y-1">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        aria-current={active ? "page" : undefined}
-                        className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${
-                          active
-                            ? "bg-teal-700 text-white"
-                            : "text-slate-700 hover:bg-slate-100"
-                        }`}
-                      >
-                        <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
+                <NavLinkItems items={navItems} pathname={pathname} variant="mobile" />
               </ul>
             </nav>
           )}

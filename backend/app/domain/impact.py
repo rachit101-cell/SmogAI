@@ -1,17 +1,23 @@
 """Deterministic Decimal impact calculations for outdoor exposure proxy and transport emissions."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import Any, Literal
 
-from app.domain.factors import EMISSION_FACTORS, FACTOR_VERSION
+from app.domain.factors import EMISSION_FACTORS, FACTOR_VERSION, EmissionFactor
+
+HOURS_PER_DAY = 24
+MINUTES_PER_HOUR = 60
+PERCENT_SCALE = Decimal("100")
+DISPLAY_QUANTUM = Decimal("0.01")
 
 
 def round_display(val: Decimal | None) -> float | None:
     """Round Decimal to 2 decimal places for display only."""
     if val is None:
         return None
-    return float(val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return float(val.quantize(DISPLAY_QUANTUM, rounding=ROUND_HALF_UP))
 
 
 @dataclass
@@ -25,7 +31,7 @@ class ComparisonMetric:
     alternative: float | None
     difference: float | None  # baseline - alternative (positive = reduction, negative = increase)
     percent_change: float | None
-    status: str  # "available" | "unavailable"
+    status: Literal["available", "unavailable"]
     method: str
     factor_version: str
     assumptions: list[str]
@@ -45,16 +51,16 @@ def compute_outdoor_exposure_proxy(
     if not outdoor_acts:
         return Decimal("0")
 
-    if len(hourly_slots) < 24:
+    if len(hourly_slots) < HOURS_PER_DAY:
         return None
 
     total = Decimal("0")
     for act in outdoor_acts:
         start = int(act["start_minute"])
         end = start + int(act["duration_min"])
-        for hour_idx in range(24):
-            bin_start = hour_idx * 60
-            bin_end = (hour_idx + 1) * 60
+        for hour_idx in range(HOURS_PER_DAY):
+            bin_start = hour_idx * MINUTES_PER_HOUR
+            bin_end = (hour_idx + 1) * MINUTES_PER_HOUR
             overlap = min(end, bin_end) - max(start, bin_start)
             if overlap <= 0:
                 continue
@@ -62,13 +68,13 @@ def compute_outdoor_exposure_proxy(
             if pm25_raw is None:
                 return None
             pm25 = Decimal(str(pm25_raw))
-            total += pm25 * (Decimal(overlap) / Decimal(60))
+            total += pm25 * (Decimal(overlap) / Decimal(MINUTES_PER_HOUR))
     return total
 
 
 def compute_transport_emissions(
     activities: list[dict[str, Any]],
-    factor_registry: dict[str, Any] | None = None,
+    factor_registry: Mapping[str, EmissionFactor] | None = None,
 ) -> tuple[Decimal | None, list[str]]:
     """Compute estimated transport CO2 (kg) across activities using Decimal.
 
@@ -106,24 +112,28 @@ def compute_transport_emissions(
     return total, assumptions
 
 
+def _summarize_metric_delta(
+    baseline: Decimal | None,
+    alternative: Decimal | None,
+) -> tuple[Decimal | None, float | None, Literal["available", "unavailable"]]:
+    """Compute signed difference, percentage change (when baseline > 0), and status."""
+    if baseline is None or alternative is None:
+        return None, None, "unavailable"
+    diff = baseline - alternative
+    pct = round_display((diff / baseline) * PERCENT_SCALE) if baseline > Decimal("0") else None
+    return diff, pct, "available"
+
+
 def compare_scenarios(
     baseline_activities: list[dict[str, Any]],
     alternative_activities: list[dict[str, Any]],
     hourly_slots: list[dict[str, Any]],
-    factor_registry: dict[str, Any] | None = None,
+    factor_registry: Mapping[str, EmissionFactor] | None = None,
 ) -> list[ComparisonMetric]:
     """Compute separate outdoor exposure proxy and transport emissions comparisons."""
     base_exp = compute_outdoor_exposure_proxy(baseline_activities, hourly_slots)
     alt_exp = compute_outdoor_exposure_proxy(alternative_activities, hourly_slots)
-
-    exp_diff: Decimal | None = None
-    exp_pct: float | None = None
-    exp_status = "unavailable"
-    if base_exp is not None and alt_exp is not None:
-        exp_diff = base_exp - alt_exp
-        exp_status = "available"
-        if base_exp > Decimal("0"):
-            exp_pct = round_display((exp_diff / base_exp) * Decimal("100"))
+    exp_diff, exp_pct, exp_status = _summarize_metric_delta(base_exp, alt_exp)
 
     exposure_metric = ComparisonMetric(
         metric_id="METRIC_OUTDOOR_EXPOSURE_PROXY",
@@ -148,15 +158,7 @@ def compare_scenarios(
 
     base_co2, base_assump = compute_transport_emissions(baseline_activities, factor_registry)
     alt_co2, alt_assump = compute_transport_emissions(alternative_activities, factor_registry)
-
-    co2_diff: Decimal | None = None
-    co2_pct: float | None = None
-    co2_status = "unavailable"
-    if base_co2 is not None and alt_co2 is not None:
-        co2_diff = base_co2 - alt_co2
-        co2_status = "available"
-        if base_co2 > Decimal("0"):
-            co2_pct = round_display((co2_diff / base_co2) * Decimal("100"))
+    co2_diff, co2_pct, co2_status = _summarize_metric_delta(base_co2, alt_co2)
 
     emissions_metric = ComparisonMetric(
         metric_id="METRIC_TRANSPORT_EMISSIONS",

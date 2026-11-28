@@ -22,6 +22,8 @@ LanguageCode = Literal["en", "hi"]
 
 
 class ProfilePayload(BaseModel):
+    """Validated household context, sensitivity flags, home setup, and commute options."""
+
     model_config = ConfigDict(extra="forbid")
 
     city_id: str = Field(min_length=3, max_length=120)
@@ -36,6 +38,8 @@ class ProfilePayload(BaseModel):
 
 
 class ProfileResponse(BaseModel):
+    """Response payload returning current household profile and revision counter."""
+
     model_config = ConfigDict(extra="forbid")
 
     profile: ProfilePayload | None

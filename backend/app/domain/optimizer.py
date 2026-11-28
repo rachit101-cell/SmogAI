@@ -2,13 +2,19 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from app.domain.impact import (
+    HOURS_PER_DAY,
+    MINUTES_PER_HOUR,
     compute_outdoor_exposure_proxy,
     compute_transport_emissions,
 )
 from app.errors import AppError
+
+MAX_ACTIVITIES_PER_ROUTINE = 20
+MINUTES_PER_DAY = HOURS_PER_DAY * MINUTES_PER_HOUR
 
 APPROVED_ACTION_CATALOG: dict[str, dict[str, Any]] = {
     "INDOOR_EXERCISE": {
@@ -53,15 +59,19 @@ _MOTORIZED_MODES = frozenset({"car", "two_wheeler", "bus", "metro"})
 
 def validate_activities(activities: list[dict[str, Any]]) -> None:
     """Validate activity list: max 20, in-day bounds, and no time overlaps."""
-    if len(activities) > 20:
-        raise AppError(422, "TOO_MANY_ACTIVITIES", "Maximum 20 activities allowed per routine.")
+    if len(activities) > MAX_ACTIVITIES_PER_ROUTINE:
+        raise AppError(
+            422,
+            "TOO_MANY_ACTIVITIES",
+            f"Maximum {MAX_ACTIVITIES_PER_ROUTINE} activities allowed per routine.",
+        )
 
     intervals: list[tuple[int, int, str]] = []
     for act in activities:
         start = int(act["start_minute"])
         dur = int(act["duration_min"])
         end = start + dur
-        if start < 0 or end > 1440:
+        if start < 0 or end > MINUTES_PER_DAY:
             raise AppError(
                 422,
                 "OUT_OF_DAY_INTERVAL",
@@ -118,7 +128,7 @@ def _compute_exposure_gain(
     activities: list[dict[str, Any]],
     modified: dict[str, Any],
     hourly: list[dict[str, Any]],
-    base_exp: Any,
+    base_exp: Decimal | None,
 ) -> float:
     test_acts = _substitute_activity(activities, str(modified["id"]), modified)
     new_exp = compute_outdoor_exposure_proxy(test_acts, hourly)
@@ -130,7 +140,7 @@ def _compute_exposure_gain(
 def _compute_emissions_gain(
     activities: list[dict[str, Any]],
     modified: dict[str, Any],
-    base_co2: Any,
+    base_co2: Decimal | None,
 ) -> float:
     test_acts = _substitute_activity(activities, str(modified["id"]), modified)
     new_co2, _ = compute_transport_emissions(test_acts)
@@ -187,18 +197,18 @@ def _build_shift_outdoor_candidate(
     activities: list[dict[str, Any]],
     cleaner_windows: list[dict[str, Any]],
     hourly: list[dict[str, Any]],
-    base_exp: Any,
+    base_exp: Decimal | None,
     lang: str,
 ) -> CandidateChange | None:
     win = cleaner_windows[0]
     try:
         win_hour = int(str(win["start_time"]).split("T")[1].split(":")[0])
-        new_start = win_hour * 60
+        new_start = win_hour * MINUTES_PER_HOUR
     except (IndexError, ValueError):
         return None
 
     dur = int(act["duration_min"])
-    if new_start == int(act["start_minute"]) or new_start + dur > 1440:
+    if new_start == int(act["start_minute"]) or new_start + dur > MINUTES_PER_DAY:
         return None
 
     earliest = act.get("earliest_minute")
@@ -236,7 +246,7 @@ def _build_shared_commute_candidate(
     act: dict[str, Any],
     activities: list[dict[str, Any]],
     transport_opts: set[str],
-    base_co2: Any,
+    base_co2: Decimal | None,
     lang: str,
 ) -> CandidateChange | None:
     if (
@@ -279,8 +289,8 @@ def _evaluate_activity_candidates(
     snapshot: dict[str, Any],
     transport_opts: set[str],
     lang: str,
-    base_exp: Any,
-    base_co2: Any,
+    base_exp: Decimal | None,
+    base_co2: Decimal | None,
 ) -> list[CandidateChange]:
     act_id = str(act["id"])
     setting = act.get("setting")

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Send, Trash2 } from "lucide-react";
+import { ErrorBanner } from "@/components/FeedbackBanners";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/context/AppContext";
 import type { ChatTurn } from "@/lib/types";
@@ -108,11 +109,7 @@ export default function AssistantPage() {
         ))}
       </section>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       <section
         aria-label="Conversation transcript"

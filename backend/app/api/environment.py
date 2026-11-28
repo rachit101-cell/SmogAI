@@ -24,12 +24,16 @@ def get_environment_service(
 
 
 class Coordinates(BaseModel):
+    """Latitude and longitude coordinate pair."""
+
     model_config = ConfigDict(extra="forbid")
     lat: float
     lon: float
 
 
 class CityMatch(BaseModel):
+    """Canonical city match returned by search."""
+
     model_config = ConfigDict(extra="forbid")
     city_id: str
     name: str
@@ -40,12 +44,16 @@ class CityMatch(BaseModel):
 
 
 class CitiesResponse(BaseModel):
+    """City search response wrapper with active operational mode."""
+
     model_config = ConfigDict(extra="forbid")
     cities: list[CityMatch]
     mode: str
 
 
 class AqiInfo(BaseModel):
+    """Normalized Air Quality Index summary under a single documented standard."""
+
     model_config = ConfigDict(extra="forbid")
     value: int | None
     standard: str
@@ -53,6 +61,8 @@ class AqiInfo(BaseModel):
 
 
 class PollutantsInfo(BaseModel):
+    """Normalized fine and coarse particulate concentrations."""
+
     model_config = ConfigDict(extra="forbid")
     pm25: float | None
     pm10: float | None
@@ -60,6 +70,8 @@ class PollutantsInfo(BaseModel):
 
 
 class HourlySlot(BaseModel):
+    """Single hourly air quality forecast data point."""
+
     model_config = ConfigDict(extra="forbid")
     time: str
     pm25: float | None
@@ -68,6 +80,8 @@ class HourlySlot(BaseModel):
 
 
 class CleanerWindow(BaseModel):
+    """Relatively lower modelled PM2.5 interval within a fresh forecast."""
+
     model_config = ConfigDict(extra="forbid")
     start_time: str
     end_time: str
@@ -76,6 +90,8 @@ class CleanerWindow(BaseModel):
 
 
 class PriorityAction(BaseModel):
+    """Deterministic priority guidance action card."""
+
     model_config = ConfigDict(extra="forbid")
     id: str
     title: str
@@ -83,6 +99,8 @@ class PriorityAction(BaseModel):
 
 
 class EnvironmentResponse(BaseModel):
+    """Current and 24-hour forecast environment snapshot."""
+
     model_config = ConfigDict(extra="forbid")
     snapshot_id: str
     city_id: str

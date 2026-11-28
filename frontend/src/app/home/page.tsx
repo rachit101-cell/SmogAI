@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
+import { ErrorBanner, MissingCityBanner } from "@/components/FeedbackBanners";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/context/AppContext";
 import type { BudgetBand, CookingType, HomeActionCard } from "@/lib/types";
@@ -77,20 +77,9 @@ export default function HealthyHomePage() {
         </p>
       </div>
 
-      {!city && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          {t.common.noCitySelected}{" "}
-          <Link href="/dashboard" className="font-semibold underline">
-            {t.nav.dashboard}
-          </Link>
-        </div>
-      )}
+      {!city && <MissingCityBanner message={t.common.noCitySelected} linkLabel={t.nav.dashboard} />}
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       <form
         onSubmit={(e) => void handleSubmit(e)}

@@ -1,10 +1,6 @@
 """Alembic environment configuration."""
 
-from logging.config import fileConfig
-
 from alembic import context
-from sqlalchemy import pool
-
 from app.config import get_settings
 from app.db import Base, create_db_engine
 from app.domain import models  # noqa: F401
@@ -40,13 +36,14 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
     connectable = create_db_engine(get_url())
-    _ = pool.NullPool
+    try:
+        with connectable.connect() as connection:
+            context.configure(connection=connection, target_metadata=target_metadata)
 
-    with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
-
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+    finally:
+        connectable.dispose()
 
 
 if context.is_offline_mode():

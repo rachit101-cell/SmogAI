@@ -1,14 +1,9 @@
 export type Language = "en" | "hi";
 
-export interface ApiFieldError {
-  field: string;
-  message: string;
-}
-
 export interface ApiErrorDetail {
   code: string;
   message: string;
-  field_errors?: ApiFieldError[];
+  field_errors?: Record<string, string>;
   request_id: string;
 }
 
@@ -244,18 +239,19 @@ export interface ChallengeTemplate {
 }
 
 export interface ChallengeAggregate {
-  status: "suppressed" | "available";
-  contributor_count: number;
-  min_threshold: number;
-  action_count?: number;
-  total_quantity?: number;
-  unit?: string;
-  estimated_co2_saved_kg?: number | null;
-  message?: string;
+  suppressed: boolean;
+  min_contributors: number;
+  suppression_reason: string | null;
+  enrolled_households: number;
+  reporting_households: number | null;
+  completed_actions: number | null;
+  total_quantity: number | null;
+  unit: string;
+  total_estimated_co2_kg: number | null;
 }
 
 export interface ChallengeItem {
-  id: string;
+  challenge_id: string;
   community_id: string;
   template_id: string;
   template_version: string;
@@ -265,30 +261,46 @@ export interface ChallengeItem {
   instructions: string;
   safety_notes: string;
   metric_definition: string;
-  unit: string;
   start_date: string;
   end_date: string;
+  status: string;
   enrolled: boolean;
   aggregate: ChallengeAggregate;
 }
 
 export interface CommunitySummary {
-  id: string;
+  community_id: string;
   name: string;
   city_id: string;
   city_timezone: string;
   role: "owner" | "member";
   member_count: number;
-  privacy_threshold: number;
+  created_at: string;
+}
+
+export interface CreateCommunityResponse {
+  community_id: string;
+  name: string;
+  city_id: string;
+  role: "owner";
+  invite_code: string;
+  invite_expires_at: string;
+}
+
+export interface JoinCommunityResponse {
+  community_id: string;
+  name: string;
+  city_id: string;
+  role: "member";
 }
 
 export interface ActionLogItem {
-  id: string;
+  log_id: string;
   challenge_id: string;
-  log_date: string;
+  date: string;
   quantity: number;
   unit: string;
-  estimated_co2_saved_kg: number | null;
-  estimate_status: string;
+  estimated_co2_kg: number | null;
+  factor_version: string;
   created_at: string;
 }

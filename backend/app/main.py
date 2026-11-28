@@ -22,6 +22,19 @@ from app.db import init_db_engine
 from app.errors import ErrorDetail, ErrorResponse, register_exception_handlers
 
 
+def _payload_too_large_response(request_id: str, max_body_bytes: int) -> JSONResponse:
+    """Build standardized 413 JSON response when body size exceeds allowed limit."""
+    limit_kib = max(1, max_body_bytes // 1024)
+    err = ErrorResponse(
+        error=ErrorDetail(
+            code="PAYLOAD_TOO_LARGE",
+            message=f"Request body exceeds maximum allowed size ({limit_kib} KiB).",
+            request_id=request_id,
+        )
+    )
+    return JSONResponse(status_code=413, content=err.model_dump(exclude_none=True))
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
@@ -60,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def security_and_request_id_middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        """Assign request ID, enforce max body size, and attach baseline security headers."""
         request_id = str(uuid4())
         request.state.request_id = request_id
 
@@ -67,27 +81,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if content_length is not None:
             try:
                 if int(content_length) > cfg.max_body_bytes:
-                    err = ErrorResponse(
-                        error=ErrorDetail(
-                            code="PAYLOAD_TOO_LARGE",
-                            message="Request body exceeds maximum allowed size (64 KiB).",
-                            request_id=request_id,
-                        )
-                    )
-                    return JSONResponse(status_code=413, content=err.model_dump(exclude_none=True))
+                    return _payload_too_large_response(request_id, cfg.max_body_bytes)
             except ValueError:
                 pass
 
         body = await request.body()
         if len(body) > cfg.max_body_bytes:
-            err = ErrorResponse(
-                error=ErrorDetail(
-                    code="PAYLOAD_TOO_LARGE",
-                    message="Request body exceeds maximum allowed size (64 KiB).",
-                    request_id=request_id,
-                )
-            )
-            return JSONResponse(status_code=413, content=err.model_dump(exclude_none=True))
+            return _payload_too_large_response(request_id, cfg.max_body_bytes)
 
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id

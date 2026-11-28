@@ -29,6 +29,7 @@ export interface Dictionary {
     close: string;
     unavailable: string;
     offlineDemoNote: string;
+    liveModeNote: string;
     language: string;
     english: string;
     hindi: string;
@@ -92,6 +93,7 @@ export const en: Dictionary = {
     close: "Close",
     unavailable: "Unavailable",
     offlineDemoNote: "Running in explicit Offline Demo Mode with deterministic fixture data. No external API credentials required.",
+    liveModeNote: "Running in Live Mode with Open-Meteo modelled air quality data and server-verified guardrails.",
     language: "Language",
     english: "English",
     hindi: "हिन्दी (Hindi)",
@@ -155,6 +157,7 @@ export const hi: Dictionary = {
     close: "बंद करें",
     unavailable: "उपलब्ध नहीं",
     offlineDemoNote: "यह स्पष्ट ऑफ़लाइन डेमो मोड में चल रहा है। किसी बाहरी API कुंजी की आवश्यकता नहीं है।",
+    liveModeNote: "यह लाइव मोड में Open-Meteo मॉडल वायु गुणवत्ता डेटा और सर्वर सुरक्षा नियमों के साथ चल रहा है।",
     language: "भाषा",
     english: "English",
     hindi: "हिन्दी",

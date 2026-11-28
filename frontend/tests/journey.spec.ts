@@ -236,6 +236,34 @@ test.describe("E07 — Community Hub", () => {
       page.getByRole("button", { name: /Create Community|Join Community/i }).first()
     ).toBeVisible();
   });
+
+  test("community create, publish, enroll, log carpool action, and delete flow works end-to-end", async ({
+    page,
+  }) => {
+    await goTo(page, "/community");
+
+    await page.getByLabel(/Community Name/i).fill("Green Park Enclave");
+    await page.getByRole("button", { name: "Create Community" }).click();
+
+    await expect(page.getByRole("heading", { name: "Green Park Enclave" })).toBeVisible();
+    await expect(page.getByText(/Current Invite Code:/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Publish Challenge" }).click();
+    await expect(page.getByRole("heading", { name: /Shared School & Office Carpool/i })).toBeVisible();
+    await expect(page.getByText(/Collective Impact Suppressed/i)).toBeVisible();
+
+    await page.getByRole("button", { name: "Enroll" }).click();
+    await expect(page.getByRole("button", { name: "Log Action" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Log Action" }).click();
+    await page.getByRole("button", { name: "Submit Log" }).click();
+    await expect(page.getByText(/My Logged Actions/i)).toBeVisible();
+    await expect(page.getByText(/12 km/i).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Delete Community" }).click();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(page.getByRole("button", { name: "Create Community" })).toBeVisible();
+  });
 });
 
 // ---------------------------------------------------------------------------

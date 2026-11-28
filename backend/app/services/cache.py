@@ -12,6 +12,8 @@ T = TypeVar("T")
 
 @dataclass
 class CacheEntry(Generic[T]):
+    """Cached payload paired with its monotonic insertion timestamp."""
+
     value: T
     stored_monotonic: float
 

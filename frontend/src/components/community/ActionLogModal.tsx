@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import type { ChallengeItem } from "@/lib/types";
 
 interface ActionLogModalProps {
@@ -21,6 +21,10 @@ interface ActionLogModalProps {
   setVehicleType: (val: string) => void;
   idlingMinutes: number;
   setIdlingMinutes: (val: number) => void;
+  safelyParked: boolean;
+  setSafelyParked: (val: boolean) => void;
+  noSafetyCriticalNeed: boolean;
+  setNoSafetyCriticalNeed: (val: boolean) => void;
   busy: boolean;
   loadingLabel: string;
   cancelLabel: string;
@@ -46,12 +50,29 @@ export function ActionLogModal({
   setVehicleType,
   idlingMinutes,
   setIdlingMinutes,
+  safelyParked,
+  setSafelyParked,
+  noSafetyCriticalNeed,
+  setNoSafetyCriticalNeed,
   busy,
   loadingLabel,
   cancelLabel,
   onSubmit,
   onClose,
 }: ActionLogModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const idlingSubmitDisabled =
+    challenge.template_id === "reduce_idling" && (!safelyParked || !noSafetyCriticalNeed);
+
   return (
     <div
       role="dialog"
@@ -129,7 +150,7 @@ export function ActionLogModal({
                 id="cp-ref"
                 type="text"
                 required
-                minLength={3}
+                minLength={2}
                 maxLength={60}
                 value={tripRef}
                 onChange={(e) => setTripRef(e.target.value)}
@@ -174,26 +195,46 @@ export function ActionLogModal({
         )}
 
         {challenge.template_id === "reduce_idling" && (
-          <div>
-            <label htmlFor="idle-min" className="block text-xs font-semibold text-slate-700">
-              Idling minutes avoided (1–120)
+          <div className="space-y-2.5">
+            <div>
+              <label htmlFor="idle-min" className="block text-xs font-semibold text-slate-700">
+                Idling minutes avoided (1–120)
+              </label>
+              <input
+                id="idle-min"
+                type="number"
+                min={1}
+                max={120}
+                value={idlingMinutes}
+                onChange={(e) => setIdlingMinutes(Number(e.target.value) || 1)}
+                className="mt-1 w-40 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-800">
+              <input
+                type="checkbox"
+                checked={safelyParked}
+                onChange={(e) => setSafelyParked(e.target.checked)}
+                className="h-4 w-4"
+              />
+              <span>Confirm vehicle was safely parked (not in an active traffic lane).</span>
             </label>
-            <input
-              id="idle-min"
-              type="number"
-              min={1}
-              max={120}
-              value={idlingMinutes}
-              onChange={(e) => setIdlingMinutes(Number(e.target.value) || 1)}
-              className="mt-1 w-40 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-            />
+            <label className="flex items-center gap-2 text-xs text-slate-800">
+              <input
+                type="checkbox"
+                checked={noSafetyCriticalNeed}
+                onChange={(e) => setNoSafetyCriticalNeed(e.target.checked)}
+                className="h-4 w-4"
+              />
+              <span>Confirm no safety-critical climate, defrost, or medical need to idle.</span>
+            </label>
           </div>
         )}
 
         <div className="flex gap-2 pt-2">
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || idlingSubmitDisabled}
             className="min-h-[40px] rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
           >
             {busy ? loadingLabel : "Submit Log"}

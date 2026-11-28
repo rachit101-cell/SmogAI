@@ -25,6 +25,9 @@ from app.errors import AppError
 from app.security import generate_invite_code, hash_token
 
 MIN_CONTRIBUTORS_THRESHOLD = 5
+INVITE_TTL_DAYS = 7
+MAX_CHALLENGE_DURATION_DAYS = 30
+MAX_PAGE_LIMIT = 50
 
 
 def _today_in_tz(tz_name: str) -> date:
@@ -157,7 +160,7 @@ def create_community(
     invite = Invite(
         community_id=community.id,
         token_hash=hash_token(raw_code),
-        expires_at=now + timedelta(days=7),
+        expires_at=now + timedelta(days=INVITE_TTL_DAYS),
         created_at=now,
     )
     db.add(membership)
@@ -236,7 +239,7 @@ def rotate_invite(db: Session, session_id: str, community_id: str) -> dict[str, 
     new_inv = Invite(
         community_id=community_id,
         token_hash=hash_token(raw_code),
-        expires_at=now + timedelta(days=7),
+        expires_at=now + timedelta(days=INVITE_TTL_DAYS),
         created_at=now,
     )
     db.add(new_inv)
@@ -294,8 +297,12 @@ def publish_challenge(
     tpl = CHALLENGE_TEMPLATES.get(template_id)
     if tpl is None:
         raise AppError(422, "UNKNOWN_TEMPLATE", "Unknown challenge template.")
-    if end_date < start_date or (end_date - start_date).days + 1 > 30:
-        raise AppError(422, "INVALID_DATE_RANGE", "Challenge duration must be 1 to 30 days.")
+    if end_date < start_date or (end_date - start_date).days + 1 > MAX_CHALLENGE_DURATION_DAYS:
+        raise AppError(
+            422,
+            "INVALID_DATE_RANGE",
+            f"Challenge duration must be 1 to {MAX_CHALLENGE_DURATION_DAYS} days.",
+        )
 
     comm = db.get(Community, community_id)
     if comm is None:
@@ -363,7 +370,7 @@ def list_challenges(
             select(Challenge)
             .where(Challenge.community_id == community_id)
             .order_by(Challenge.created_at.desc())
-            .limit(min(limit, 50))
+            .limit(min(limit, MAX_PAGE_LIMIT))
             .offset(max(0, offset))
         )
         .scalars()
@@ -626,7 +633,7 @@ def list_my_logs(
             select(ActionLog)
             .where(ActionLog.challenge_id == challenge_id, ActionLog.session_id == session_id)
             .order_by(ActionLog.date.desc())
-            .limit(min(limit, 50))
+            .limit(min(limit, MAX_PAGE_LIMIT))
         )
         .scalars()
         .all()

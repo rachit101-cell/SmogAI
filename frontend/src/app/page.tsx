@@ -19,9 +19,12 @@ export default function HomePage() {
   const router = useRouter();
   const { t, city, snapshot, appMode } = useApp();
 
-  const aqiValue = snapshot?.aqi.value ?? 318;
-  const pm25Value = snapshot?.pollutants.pm25 ?? 242;
-  const pm10Value = snapshot?.pollutants.pm10 ?? 368;
+  const aqiValue = snapshot?.aqi.value ?? "—";
+  const pm25Value = snapshot?.pollutants.pm25 ?? "—";
+  const pm10Value = snapshot?.pollutants.pm10 ?? "—";
+  const categoryBadge = snapshot?.aqi.category
+    ? snapshot.aqi.category.replaceAll("_", " ").toUpperCase()
+    : t.common.unavailable.toUpperCase();
 
   return (
     <div className="space-y-8">
@@ -38,7 +41,9 @@ export default function HomePage() {
               {t.appName}
             </h1>
             <p className="text-base leading-relaxed text-slate-700">{t.tagline}</p>
-            <p className="text-sm text-slate-600">{t.common.offlineDemoNote}</p>
+            <p className="text-sm text-slate-600">
+              {appMode === "demo" ? t.common.offlineDemoNote : t.common.liveModeNote}
+            </p>
 
             <div className="pt-2">
               <CitySelector
@@ -77,7 +82,7 @@ export default function HomePage() {
                 Delhi Air Snapshot
               </span>
               <span className="rounded-full bg-rose-600/20 px-2.5 py-0.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-500/40">
-                {snapshot?.aqi.category?.replaceAll("_", " ").toUpperCase() ?? "HAZARDOUS"}
+                {categoryBadge}
               </span>
             </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import { ErrorBanner, MissingCityBanner, StatusBanner } from "@/components/FeedbackBanners";
 import { ActivityEditorList } from "@/components/routine/ActivityEditorList";
 import { HouseholdProfileFieldset } from "@/components/routine/HouseholdProfileFieldset";
 import { ProposedPlanSection } from "@/components/routine/ProposedPlanSection";
@@ -219,26 +219,10 @@ export default function RoutinePage() {
         )}
       </div>
 
-      {!city && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          {t.common.noCitySelected}{" "}
-          <Link href="/dashboard" className="font-semibold underline">
-            {t.nav.dashboard}
-          </Link>
-        </div>
-      )}
+      {!city && <MissingCityBanner message={t.common.noCitySelected} linkLabel={t.nav.dashboard} />}
 
-      {errorMsg && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          {errorMsg}
-        </div>
-      )}
-
-      {statusMsg && (
-        <div role="status" className="rounded-xl border border-teal-300 bg-teal-50 p-4 text-sm text-teal-950">
-          {statusMsg}
-        </div>
-      )}
+      <ErrorBanner message={errorMsg} />
+      <StatusBanner message={statusMsg} />
 
       <form onSubmit={(e) => void handleGeneratePlan(e)} className="space-y-6">
         <HouseholdProfileFieldset

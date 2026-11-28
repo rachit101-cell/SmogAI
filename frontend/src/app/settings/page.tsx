@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Trash2 } from "lucide-react";
+import { ErrorBanner, StatusBanner } from "@/components/FeedbackBanners";
 import { useApp } from "@/lib/context/AppContext";
 
 export default function SettingsPage() {
@@ -35,17 +36,8 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      {statusMsg && (
-        <div role="status" className="rounded-xl border border-teal-300 bg-teal-50 p-4 text-sm text-teal-950">
-          {statusMsg}
-        </div>
-      )}
-
-      {errorMsg && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          {errorMsg}
-        </div>
-      )}
+      <StatusBanner message={statusMsg} />
+      <ErrorBanner message={errorMsg} />
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
         <h2 className="text-lg font-bold text-slate-900">{t.common.language}</h2>
@@ -83,7 +75,7 @@ export default function SettingsPage() {
           <strong>Current Mode:</strong>{" "}
           {appMode === "demo" ? t.demoModeBadge : t.liveModeBadge}
         </p>
-        <p>{t.common.offlineDemoNote}</p>
+        <p>{appMode === "demo" ? t.common.offlineDemoNote : t.common.liveModeNote}</p>
         <p>{t.common.privacyNote}</p>
       </section>
 

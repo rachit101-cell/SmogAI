@@ -9,10 +9,12 @@ import type {
   ChatTurn,
   CityMatch,
   CommunitySummary,
+  CreateCommunityResponse,
   EnvironmentResponse,
   HomeAdviceResponse,
   ImpactOverride,
   ImpactResponse,
+  JoinCommunityResponse,
   PlanResponse,
   ProfilePayload,
   ProfileResponse,
@@ -170,19 +172,19 @@ export const api = {
   getMyCommunity: () => requestJson<{ community: CommunitySummary | null }>("/communities/me"),
 
   createCommunity: (payload: { name: string; city_id: string; city_timezone: string }) =>
-    requestJson<{ community: CommunitySummary; invite_code: string; expires_at: string }>(
-      "/communities",
-      { method: "POST", body: JSON.stringify(payload) }
-    ),
+    requestJson<CreateCommunityResponse>("/communities", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   joinCommunity: (inviteCode: string) =>
-    requestJson<{ community: CommunitySummary }>("/communities/join", {
+    requestJson<JoinCommunityResponse>("/communities/join", {
       method: "POST",
       body: JSON.stringify({ invite_code: inviteCode }),
     }),
 
   rotateInvite: (communityId: string) =>
-    requestJson<{ invite_code: string; expires_at: string }>(
+    requestJson<{ invite_code: string; invite_expires_at: string }>(
       `/communities/${encodeURIComponent(communityId)}/invite`,
       { method: "POST" }
     ),
@@ -197,7 +199,7 @@ export const api = {
       description?: string;
     }
   ) =>
-    requestJson<{ challenge: ChallengeItem }>(
+    requestJson<ChallengeItem>(
       `/communities/${encodeURIComponent(communityId)}/challenges`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
@@ -208,7 +210,7 @@ export const api = {
     ),
 
   enrollChallenge: (challengeId: string) =>
-    requestJson<{ enrolled: boolean }>(
+    requestJson<{ challenge_id: string; enrolled: boolean }>(
       `/challenges/${encodeURIComponent(challengeId)}/enroll`,
       { method: "POST" }
     ),
@@ -217,7 +219,7 @@ export const api = {
     challengeId: string,
     payload: { date: string; idempotency_key: string; fields: Record<string, unknown> }
   ) =>
-    requestJson<{ log: ActionLogItem }>(
+    requestJson<ActionLogItem>(
       `/challenges/${encodeURIComponent(challengeId)}/logs`,
       { method: "POST", body: JSON.stringify(payload) }
     ),

@@ -34,6 +34,8 @@ MEDICAL_KEYWORDS = re.compile(
 
 
 class GeminiExplanationItem(BaseModel):
+    """Structured explanation item anchored to an allowlisted catalog action ID."""
+
     model_config = ConfigDict(extra="forbid")
     action_id: str
     reason: str = Field(max_length=400)
@@ -42,6 +44,8 @@ class GeminiExplanationItem(BaseModel):
 
 
 class GeminiStructuredResponse(BaseModel):
+    """Schema-enforced structured JSON output contract for Gemini explanations."""
+
     model_config = ConfigDict(extra="forbid")
     summary: str = Field(max_length=500)
     explanations: list[GeminiExplanationItem] = Field(default_factory=list, max_length=10)

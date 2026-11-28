@@ -14,6 +14,27 @@ AqiCategory = Literal[
 
 US_AQI_STANDARD = "US AQI (Open-Meteo)"
 
+_US_AQI_BREAKPOINTS: tuple[tuple[float, AqiCategory], ...] = (
+    (50.0, "good"),
+    (100.0, "moderate"),
+    (150.0, "unhealthy_for_sensitive_groups"),
+    (200.0, "unhealthy"),
+    (300.0, "very_unhealthy"),
+)
+
+
+def _parse_non_negative_float(value: float | int | None) -> float | None:
+    """Parse finite non-negative float or return None if missing or invalid."""
+    if value is None:
+        return None
+    try:
+        fval = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(fval) or fval < 0:
+        return None
+    return fval
+
 
 def classify_us_aqi(aqi_value: float | int | None) -> AqiCategory | None:
     """Classify numeric US AQI into standard US EPA categories.
@@ -26,47 +47,22 @@ def classify_us_aqi(aqi_value: float | int | None) -> AqiCategory | None:
     201-300: very_unhealthy
     301+: hazardous
     """
-    if aqi_value is None:
+    val = _parse_non_negative_float(aqi_value)
+    if val is None:
         return None
-    if isinstance(aqi_value, float) and not math.isfinite(aqi_value):
-        return None
-    val = float(aqi_value)
-    if val < 0:
-        return None
-    if val <= 50:
-        return "good"
-    if val <= 100:
-        return "moderate"
-    if val <= 150:
-        return "unhealthy_for_sensitive_groups"
-    if val <= 200:
-        return "unhealthy"
-    if val <= 300:
-        return "very_unhealthy"
+    for upper_bound, category in _US_AQI_BREAKPOINTS:
+        if val <= upper_bound:
+            return category
     return "hazardous"
 
 
 def sanitize_pollutant(value: float | int | None) -> float | None:
-    """Return finite non-negative pollutant value or None if missing/invalid."""
-    if value is None:
-        return None
-    try:
-        fval = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(fval) or fval < 0:
-        return None
-    return round(fval, 2)
+    """Return finite non-negative pollutant value rounded to 2 decimals, or None."""
+    fval = _parse_non_negative_float(value)
+    return round(fval, 2) if fval is not None else None
 
 
 def sanitize_aqi(value: float | int | None) -> int | None:
-    """Return finite non-negative integer AQI or None."""
-    if value is None:
-        return None
-    try:
-        fval = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(fval) or fval < 0:
-        return None
-    return round(fval)
+    """Return finite non-negative integer AQI, or None."""
+    fval = _parse_non_negative_float(value)
+    return round(fval) if fval is not None else None

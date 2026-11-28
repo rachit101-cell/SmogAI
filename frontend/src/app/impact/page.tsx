@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { RotateCcw } from "lucide-react";
+import { ErrorBanner } from "@/components/FeedbackBanners";
 import { api } from "@/lib/api";
 import { useApp } from "@/lib/context/AppContext";
 import type { ActivityInput, ComparisonMetric, ImpactOverride, ModeType } from "@/lib/types";
@@ -97,11 +98,7 @@ export default function ImpactPage() {
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          {error}
-        </div>
-      )}
+      <ErrorBanner message={error} />
 
       <section aria-label="Impact comparison metrics" className="grid gap-4 md:grid-cols-2">
         {metrics.map((m) => (
